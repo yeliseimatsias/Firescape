@@ -1,8 +1,6 @@
 node_modules/
 dist/
-.env
-.env.local
-.env.cloud.local
+.env*
 .env.cloud.local.config.bak
 .env.cloud.keys.json
 .vercel
