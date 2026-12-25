@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "ui-design-brain": {
+      "commit": "38f04c5a1dee55d99c686a16643cef4e2ce0f7a2",
+      "computedHash": "f18567ec49842be4f1a1465ec1cb3f20d51e65a8cbf749855016394297b4c393",
+      "skillPath": "SKILL.md",
+      "source": "carmahhawwari/ui-design-brain",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
