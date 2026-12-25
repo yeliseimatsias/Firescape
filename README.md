@@ -41,7 +41,7 @@ npx supabase stop
 
 Облачный проект Supabase: `Firescape`, регион Stockholm. Подтверждение почты выключено. Схема лежит в `supabase/migrations/`, серверный зачёт — в Edge Function `game`.
 
-Игра открывается по адресу https://firescape-eight.vercel.app. Проект Vercel называется `firescape`. В проекте Vercel нужны:
+Игра открывается по адресу https://firescape-sirius.vercel.app. Проект Vercel называется `firescape`. В проекте Vercel нужны:
 
 ```
 VITE_SUPABASE_URL=<URL облачного проекта>
