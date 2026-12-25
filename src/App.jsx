@@ -21,6 +21,7 @@ import { MAPS, RANKED_MAPS, TUTORIAL_MAP, mapById } from "./game/maps.js";
 import MenuShell from "./components/MenuShell.jsx";
 import AppMenu from "./components/AppMenu.jsx";
 import ClosedRankedPlaque from "./components/ClosedRankedPlaque.jsx";
+import Loader from "./components/Loader.jsx";
 import { playClick } from "./game/sound.js";
 import LoginScreen from "./screens/LoginScreen.jsx";
 import RegisterScreen from "./screens/RegisterScreen.jsx";
@@ -45,7 +46,20 @@ export default function App() {
   const [tutorialStep, setTutorialStep] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState("");
   const [profileTick, setProfileTick] = useState(0);
+  const userId = session?.user?.id ?? null;
+
+  function startWait(label) {
+    setBusy(true);
+    setWait(label);
+    setError("");
+  }
+
+  function stopWait() {
+    setBusy(false);
+    setWait("");
+  }
 
   const closedIds = useMemo(() => new Set(clears.map((item) => item.map_id)), [clears]);
   const rankedLeft = RANKED_MAPS.filter((item) => !closedIds.has(item.id)).length;
@@ -70,15 +84,17 @@ export default function App() {
 
   useEffect(() => {
     if (!supabaseReady) return undefined;
-    if (!session) {
+    if (!userId) {
       setProfile(null);
+      setWait("");
       setScreen((current) => (current === "register" ? "register" : "login"));
       return undefined;
     }
     let cancelled = false;
+    setWait("Загрузка…");
     (async () => {
       try {
-        const nextProfile = await loadProfile(session.user.id);
+        const nextProfile = await loadProfile(userId);
         if (cancelled) return;
         if (!nextProfile) {
           setProfile(null);
@@ -86,7 +102,7 @@ export default function App() {
           return;
         }
         await abortOpen();
-        const nextClears = await loadClears(session.user.id);
+        const nextClears = await loadClears(userId);
         if (cancelled) return;
         setProfile(nextProfile);
         setClears(nextClears);
@@ -100,25 +116,33 @@ export default function App() {
           setError(loadError.message);
           setScreen("lobby");
         }
+      } finally {
+        if (!cancelled) setWait("");
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [session, profileTick]);
+  }, [userId, profileTick]);
 
   async function refreshLobby() {
-    const nextClears = await loadClears(session.user.id);
-    setClears(nextClears);
-    setScreen("lobby");
-    setPlay(null);
-    setViewed(null);
-    setClosedPlaque(false);
+    startWait("Загрузка…");
+    try {
+      const nextClears = await loadClears(session.user.id);
+      setClears(nextClears);
+      setScreen("lobby");
+      setPlay(null);
+      setViewed(null);
+      setClosedPlaque(false);
+    } catch (lobbyError) {
+      setError(lobbyError.message);
+    } finally {
+      stopWait();
+    }
   }
 
   async function openProfile(userId, nickname) {
-    setBusy(true);
-    setError("");
+    startWait("Открываем профиль…");
     try {
       const self = userId === session.user.id;
       const nextClears = await loadClears(userId);
@@ -129,14 +153,21 @@ export default function App() {
     } catch (profileError) {
       setError(profileError.message);
     } finally {
-      setBusy(false);
+      stopWait();
     }
   }
 
   async function openBoard() {
-    setRows(await loadLeaderboard());
-    setClosedPlaque(false);
-    setScreen("board");
+    startWait("Открываем лидерборд…");
+    try {
+      setRows(await loadLeaderboard());
+      setClosedPlaque(false);
+      setScreen("board");
+    } catch (boardError) {
+      setError(boardError.message);
+    } finally {
+      stopWait();
+    }
   }
 
   function openTutorial() {
@@ -176,8 +207,7 @@ export default function App() {
   }
 
   async function beginRanked() {
-    setBusy(true);
-    setError("");
+    startWait("Начинаем игру…");
     try {
       const started = await startRanked();
       const plan = mapById(started.mapId);
@@ -187,13 +217,12 @@ export default function App() {
     } catch (startError) {
       setError(startError.message);
     } finally {
-      setBusy(false);
+      stopWait();
     }
   }
 
   async function beginTrain(plan) {
-    setBusy(true);
-    setError("");
+    startWait("Начинаем тренировку…");
     try {
       const started = await startTraining(plan.id);
       setPlay({ mode: "training", plan, attemptId: started.attemptId });
@@ -201,36 +230,70 @@ export default function App() {
     } catch (startError) {
       setError(startError.message);
     } finally {
-      setBusy(false);
+      stopWait();
     }
   }
 
   async function finishTutorial() {
-    await markTutorialDone(session.user.id);
-    setProfile((current) => ({ ...current, tutorial_done: true }));
-    await refreshLobby();
+    startWait("Загрузка…");
+    try {
+      await markTutorialDone(session.user.id);
+      setProfile((current) => ({ ...current, tutorial_done: true }));
+      const nextClears = await loadClears(session.user.id);
+      setClears(nextClears);
+      setScreen("lobby");
+      setPlay(null);
+      setViewed(null);
+      setClosedPlaque(false);
+    } catch (tutorialError) {
+      setError(tutorialError.message);
+    } finally {
+      stopWait();
+    }
   }
 
   async function quitPlay() {
-    if (play?.mode === "ranked" && play.attemptId) {
-      const aborted = await abortAttempt(play.attemptId);
-      setRun(aborted);
-      setScreen("result");
+    startWait("Выходим…");
+    try {
+      if (play?.mode === "ranked" && play.attemptId) {
+        const aborted = await abortAttempt(play.attemptId);
+        setRun(aborted);
+        setScreen("result");
+        setPlay(null);
+        return;
+      }
+      if (play?.mode === "training" && play.attemptId) {
+        await abortAttempt(play.attemptId);
+      }
+      if (play?.mode === "tutorial") {
+        await markTutorialDone(session.user.id);
+        setProfile((current) => ({ ...current, tutorial_done: true }));
+        const nextClears = await loadClears(session.user.id);
+        setClears(nextClears);
+        setScreen("lobby");
+        setPlay(null);
+        setViewed(null);
+        setClosedPlaque(false);
+        return;
+      }
+      const nextClears = await loadClears(session.user.id);
+      setClears(nextClears);
+      setScreen("lobby");
       setPlay(null);
-      return;
+      setViewed(null);
+      setClosedPlaque(false);
+    } catch (quitError) {
+      setError(quitError.message);
+    } finally {
+      stopWait();
     }
-    if (play?.mode === "tutorial") {
-      await finishTutorial();
-      return;
-    }
-    await refreshLobby();
   }
 
   if (screen === "boot") {
     return (
       <MenuShell wide>
         <h1 className="brand">Firescape</h1>
-        <p>Загрузка…</p>
+        <Loader label="Загрузка…" />
       </MenuShell>
     );
   }
@@ -270,7 +333,7 @@ export default function App() {
         />
       )}
       {screen === "train" && (
-        <TrainScreen maps={trainMaps} onPick={beginTrain} onBack={refreshLobby} menu={menu("train")} />
+        <TrainScreen maps={trainMaps} onPick={beginTrain} onBack={refreshLobby} menu={menu("train")} busy={busy} />
       )}
       {(screen === "game" || screen === "tutorial") && play && (
         <GameScreen
@@ -289,14 +352,29 @@ export default function App() {
             if (play.attemptId) await endPreview(play.attemptId);
           }}
           onFinish={async (local) => {
-            if (!play.attemptId) {
-              await finishTutorial();
-              return;
+            startWait("Сохраняем проход…");
+            try {
+              if (!play.attemptId) {
+                await markTutorialDone(session.user.id);
+                setProfile((current) => ({ ...current, tutorial_done: true }));
+                const nextClears = await loadClears(session.user.id);
+                setClears(nextClears);
+                setScreen("lobby");
+                setPlay(null);
+                setViewed(null);
+                setClosedPlaque(false);
+                return;
+              }
+              const saved = await finishAttempt(play.attemptId, local.hintsUsed);
+              setRun(saved);
+              setScreen("result");
+              setPlay(null);
+            } catch (finishError) {
+              setError(finishError.message);
+              throw finishError;
+            } finally {
+              stopWait();
             }
-            const saved = await finishAttempt(play.attemptId, local.hintsUsed);
-            setRun(saved);
-            setScreen("result");
-            setPlay(null);
           }}
           onQuit={quitPlay}
         />
@@ -330,6 +408,11 @@ export default function App() {
         />
       )}
       {closedPlaque && <ClosedRankedPlaque onTrain={openTrain} />}
+      {wait && screen !== "boot" && (
+        <div className="loader-overlay">
+          <Loader label={wait} />
+        </div>
+      )}
     </>
   );
 }

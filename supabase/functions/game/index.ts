@@ -119,6 +119,9 @@ Deno.serve(async (req) => {
   }
 
   if (action === "end-preview") {
+    if (attempt.status === "navigation" && attempt.preview_ended_at && attempt.nav_started_at) {
+      return json({ ok: true });
+    }
     if (attempt.status !== "preview" || !attempt.preview_started_at) return json({ error: "Осмотр не идёт" }, 400);
     const now = new Date().toISOString();
     await admin
@@ -137,7 +140,8 @@ Deno.serve(async (req) => {
     const previewSeconds = secondsBetween(attempt.preview_started_at, attempt.preview_ended_at);
     const navSeconds = secondsBetween(attempt.nav_started_at, now);
     const previewMultiplier = curveMultiplier(previewSeconds);
-    const navMultiplier = Math.max(FLOOR, curveMultiplier(navSeconds) - HINT_PENALTY * hints);
+    const floor = Math.max(0, FLOOR - HINT_PENALTY * hints);
+    const navMultiplier = Math.max(floor, curveMultiplier(navSeconds) - HINT_PENALTY * hints);
     const score = BASE * previewMultiplier * navMultiplier;
     await admin
       .from("attempts")
@@ -176,7 +180,14 @@ Deno.serve(async (req) => {
   }
 
   if (action === "abort") {
-    if (attempt.mode !== "ranked") return json({ ok: true, counted: false, aborted: true, mapId: attempt.map_id, score: 0, previewMultiplier: 0, navMultiplier: 0, navSeconds: 0 });
+    if (attempt.mode !== "ranked") {
+      if (!["assigned", "preview", "navigation"].includes(attempt.status)) {
+        return json({ error: "Попытку нельзя оборвать" }, 400);
+      }
+      const now = new Date().toISOString();
+      await admin.from("attempts").update({ status: "aborted", score: 0, nav_ended_at: now }).eq("id", attempt.id);
+      return json({ ok: true, counted: false, aborted: true, mapId: attempt.map_id, score: 0, previewMultiplier: 0, navMultiplier: 0, navSeconds: 0 });
+    }
     if (!["preview", "navigation"].includes(attempt.status)) return json({ error: "Попытку нельзя оборвать" }, 400);
     const closed = await closeAbort(admin, attempt);
     return json(closed);

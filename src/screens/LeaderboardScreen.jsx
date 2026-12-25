@@ -1,18 +1,39 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { IconArrowLeft, IconTrophy, IconUser } from "../components/Icon.jsx";
 import MenuShell from "../components/MenuShell.jsx";
+
+const NARROW_PX = 859;
 
 function sameRow(row, currentUserId) {
   return Boolean(currentUserId) && row.user_id === currentUserId;
 }
 
+function scrollBehavior() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+}
+
 export default function LeaderboardScreen({ rows, currentUserId, onBack, onProfile, error, menu }) {
   const selfRow = rows.find((row) => sameRow(row, currentUserId)) || null;
   const [selected, setSelected] = useState(selfRow || rows[0] || null);
+  const listRef = useRef(null);
+  const profileRef = useRef(null);
+
+  function selectRow(row) {
+    setSelected(row);
+    if (window.innerWidth <= NARROW_PX) {
+      requestAnimationFrame(() => {
+        profileRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+      });
+    }
+  }
+
+  function backToBoard() {
+    listRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+  }
 
   return (
     <MenuShell wide menu={menu}>
-      <div className="menu-pane">
+      <div className="menu-pane" ref={listRef}>
         <div className="stack">
         <h1 className="screen-title title-with-icon">
           <IconTrophy size={28} />
@@ -31,7 +52,7 @@ export default function LeaderboardScreen({ rows, currentUserId, onBack, onProfi
                   type="button"
                   className={`secondary board-row${selectedRow ? " is-selected" : ""}${self ? " is-self" : ""}`}
                   aria-pressed={selectedRow}
-                  onClick={() => setSelected(row)}
+                  onClick={() => selectRow(row)}
                 >
                   <span className="board-who">
                     <span className="board-rank">{index + 1}</span>
@@ -52,7 +73,7 @@ export default function LeaderboardScreen({ rows, currentUserId, onBack, onProfi
         </button>
       </div>
       {selected ? (
-        <section className={`panel menu-pane${sameRow(selected, currentUserId) ? " is-self" : ""}`}>
+        <section className={`panel menu-pane board-profile${sameRow(selected, currentUserId) ? " is-self" : ""}`} ref={profileRef}>
           <h2 className="screen-title">{selected.nickname}</h2>
           <dl className="facts">
             <div>
@@ -80,10 +101,14 @@ export default function LeaderboardScreen({ rows, currentUserId, onBack, onProfi
             <IconUser />
             Профиль
           </button>
+          <button type="button" className="secondary board-back" onClick={backToBoard}>
+            <IconArrowLeft />
+            В лидерборд
+          </button>
         </section>
       ) : (
-        <section className="panel menu-pane">
-          <p className="muted">Выберите участника слева.</p>
+        <section className="panel menu-pane board-profile" ref={profileRef}>
+          <p className="muted">Выберите участника.</p>
         </section>
       )}
     </MenuShell>

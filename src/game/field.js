@@ -5,7 +5,10 @@ const START = 2;
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const image = new Image();
-    image.onload = () => resolve(image);
+    image.onload = () => {
+      const ready = image.decode ? image.decode() : Promise.resolve();
+      ready.then(() => resolve(image)).catch(() => resolve(image));
+    };
     image.onerror = () => reject(new Error(`Не загрузилась картинка ${src}`));
     image.src = src;
   });
@@ -42,6 +45,7 @@ export async function loadField({ preview, map, mask, collisionRadius = 2 }) {
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d", { willReadFrequently: true });
+  context.imageSmoothingEnabled = false;
   context.drawImage(maskImage, 0, 0, width, height);
   const pixels = context.getImageData(0, 0, width, height).data;
   const roles = new Uint8Array(width * height);
@@ -78,11 +82,20 @@ export async function loadField({ preview, map, mask, collisionRadius = 2 }) {
 }
 
 export function screenToSource(point, rect, field) {
+  const source = screenToSourceFloat(point, rect, field);
+  return {
+    x: Math.min(field.width - 1, Math.max(0, Math.round(source.x))),
+    y: Math.min(field.height - 1, Math.max(0, Math.round(source.y))),
+  };
+}
+
+export function screenToSourceFloat(point, rect, field) {
   const u = (point.x - rect.x) / Math.max(1, rect.w - 1);
   const v = (point.y - rect.y) / Math.max(1, rect.h - 1);
-  const x = Math.min(field.width - 1, Math.max(0, Math.round(u * (field.width - 1))));
-  const y = Math.min(field.height - 1, Math.max(0, Math.round(v * (field.height - 1))));
-  return { x, y };
+  return {
+    x: u * (field.width - 1),
+    y: v * (field.height - 1),
+  };
 }
 
 export function sourceToScreen(point, rect, field) {
@@ -92,39 +105,42 @@ export function sourceToScreen(point, rect, field) {
   };
 }
 
-function roleAt(point, rect, field) {
-  if (point.x < rect.x || point.y < rect.y || point.x > rect.x + rect.w || point.y > rect.y + rect.h) {
-    return WALL;
-  }
-  const source = screenToSource(point, rect, field);
-  return field.roles[source.y * field.width + source.x];
+function roleAtSource(field, x, y) {
+  if (x < 0 || y < 0 || x > field.width - 1 || y > field.height - 1) return WALL;
+  const ix = Math.min(field.width - 1, Math.max(0, Math.round(x)));
+  const iy = Math.min(field.height - 1, Math.max(0, Math.round(y)));
+  return field.roles[iy * field.width + ix];
 }
 
 function offsets(field) {
   const radius = field.collisionRadius ?? 2;
+  const diagonal = radius * 0.7;
   return [
     [0, 0],
     [radius, 0],
     [-radius, 0],
     [0, radius],
     [0, -radius],
+    [diagonal, diagonal],
+    [diagonal, -diagonal],
+    [-diagonal, diagonal],
+    [-diagonal, -diagonal],
   ];
 }
 
-export function isWalkable(point, rect, field) {
-  return offsets(field).every(([ox, oy]) => roleAt({ x: point.x + ox, y: point.y + oy }, rect, field) !== WALL);
+export function isWalkable(point, field) {
+  return offsets(field).every(([ox, oy]) => roleAtSource(field, point.x + ox, point.y + oy) !== WALL);
 }
 
-export function isExit(point, rect, field) {
-  return offsets(field).some(([ox, oy]) => roleAt({ x: point.x + ox, y: point.y + oy }, rect, field) === EXIT);
+export function isExit(point, field) {
+  return offsets(field).some(([ox, oy]) => roleAtSource(field, point.x + ox, point.y + oy) === EXIT);
 }
 
 export function nearestExit(point, rect, field) {
-  const here = screenToSource(point, rect, field);
   let best = field.exits[0];
   let bestDistance = Infinity;
   for (const exit of field.exits) {
-    const distance = (exit.x - here.x) ** 2 + (exit.y - here.y) ** 2;
+    const distance = (exit.x - point.x) ** 2 + (exit.y - point.y) ** 2;
     if (distance < bestDistance) {
       best = exit;
       bestDistance = distance;
@@ -133,28 +149,100 @@ export function nearestExit(point, rect, field) {
   return sourceToScreen(best, rect, field);
 }
 
+function cellRole(field, ix, iy) {
+  if (ix < 0 || iy < 0 || ix >= field.width || iy >= field.height) return WALL;
+  return field.roles[iy * field.width + ix];
+}
+
+function castRay(player, angle, screenRadius, rect, field) {
+  const origin = sourceToScreen(player, rect, field);
+  const target = {
+    x: origin.x + Math.cos(angle) * screenRadius,
+    y: origin.y + Math.sin(angle) * screenRadius,
+  };
+  const end = screenToSourceFloat(target, rect, field);
+  const dx = end.x - player.x;
+  const dy = end.y - player.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1e-6) return origin;
+
+  let x = player.x;
+  let y = player.y;
+  let ix = Math.floor(x);
+  let iy = Math.floor(y);
+  const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+  const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+  const tDeltaX = stepX === 0 ? Infinity : Math.abs(1 / dx);
+  const tDeltaY = stepY === 0 ? Infinity : Math.abs(1 / dy);
+  let tMaxX = stepX === 0 ? Infinity : ((stepX > 0 ? ix + 1 - x : x - ix) / Math.abs(dx));
+  let tMaxY = stepY === 0 ? Infinity : ((stepY > 0 ? iy + 1 - y : y - iy) / Math.abs(dy));
+  let t = 0;
+
+  while (t <= 1) {
+    if (cellRole(field, ix, iy) === WALL) {
+      const hit = {
+        x: player.x + dx * t,
+        y: player.y + dy * t,
+      };
+      return sourceToScreen(hit, rect, field);
+    }
+    if (tMaxX < tMaxY) {
+      t = tMaxX;
+      tMaxX += tDeltaX;
+      ix += stepX;
+    } else {
+      t = tMaxY;
+      tMaxY += tDeltaY;
+      iy += stepY;
+    }
+  }
+  return target;
+}
+
+function cornerAngles(player, screenRadius, rect, field) {
+  const origin = sourceToScreen(player, rect, field);
+  const reach = screenToSourceFloat(
+    { x: origin.x + screenRadius, y: origin.y + screenRadius },
+    rect,
+    field,
+  );
+  const radius = Math.hypot(reach.x - player.x, reach.y - player.y) + 2;
+  const minX = Math.max(0, Math.floor(player.x - radius));
+  const maxX = Math.min(field.width - 1, Math.ceil(player.x + radius));
+  const minY = Math.max(0, Math.floor(player.y - radius));
+  const maxY = Math.min(field.height - 1, Math.ceil(player.y + radius));
+  const angles = [];
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      if (cellRole(field, x, y) !== WALL) continue;
+      const open = cellRole(field, x + 1, y) !== WALL
+        || cellRole(field, x - 1, y) !== WALL
+        || cellRole(field, x, y + 1) !== WALL
+        || cellRole(field, x, y - 1) !== WALL;
+      if (!open) continue;
+      for (const [cx, cy] of [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]]) {
+        const angle = Math.atan2(cy - player.y, cx - player.x);
+        angles.push(angle - 0.0001, angle, angle + 0.0001);
+      }
+    }
+  }
+  return angles;
+}
+
 export function sightPolygon(player, radius, rect, field) {
-  const points = [];
+  const angles = [];
   const rays = 180;
   for (let index = 0; index < rays; index += 1) {
-    const angle = (Math.PI * 2 * index) / rays;
-    const dx = Math.cos(angle);
-    const dy = Math.sin(angle);
-    let hitX = player.x + dx * radius;
-    let hitY = player.y + dy * radius;
-    const steps = Math.max(1, Math.round(radius));
-    for (let step = 1; step <= steps; step += 1) {
-      const x = player.x + dx * step;
-      const y = player.y + dy * step;
-      if (roleAt({ x, y }, rect, field) === WALL) {
-        hitX = x;
-        hitY = y;
-        break;
-      }
-      hitX = x;
-      hitY = y;
-    }
-    points.push({ x: hitX, y: hitY });
+    angles.push((Math.PI * 2 * index) / rays);
+  }
+  angles.push(...cornerAngles(player, radius, rect, field));
+  angles.sort((left, right) => left - right);
+  const points = [];
+  let previous = null;
+  for (const angle of angles) {
+    if (previous !== null && Math.abs(angle - previous) < 1e-8) continue;
+    previous = angle;
+    points.push(castRay(player, angle, radius, rect, field));
   }
   return points;
 }

@@ -35,6 +35,7 @@ export default function AppMenu({
         type="button"
         className={`secondary${current === "board" ? " is-current" : ""}`}
         onClick={onBoard}
+        disabled={busy}
       >
         <IconTrophy />
         Лидерборд
@@ -43,6 +44,7 @@ export default function AppMenu({
         type="button"
         className={`secondary${current === "profile" ? " is-current" : ""}`}
         onClick={onProfile}
+        disabled={busy}
       >
         <IconUser />
         Профиль
@@ -51,6 +53,7 @@ export default function AppMenu({
         type="button"
         className={`secondary${current === "tutorial" ? " is-current" : ""}`}
         onClick={onTutorial}
+        disabled={busy}
       >
         <IconBookOpen />
         Туториал

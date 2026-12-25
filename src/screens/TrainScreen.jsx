@@ -1,7 +1,7 @@
 import { IconArrowLeft, IconMap } from "../components/Icon.jsx";
 import MenuShell from "../components/MenuShell.jsx";
 
-export default function TrainScreen({ maps, onPick, onBack, menu }) {
+export default function TrainScreen({ maps, onPick, onBack, menu, busy }) {
   return (
     <MenuShell wide menu={menu}>
       <div className="menu-pane">
@@ -12,7 +12,7 @@ export default function TrainScreen({ maps, onPick, onBack, menu }) {
           </h1>
           <p className="muted">Будут даны уже доступные карты. Рейтинг не начисляется, можно перепройти.</p>
         </div>
-        <button type="button" onClick={onBack}>
+        <button type="button" className="train-back" onClick={onBack} disabled={busy}>
           <IconArrowLeft />
           В лобби
         </button>
@@ -21,7 +21,7 @@ export default function TrainScreen({ maps, onPick, onBack, menu }) {
         {maps.length === 0 && <p>Пока нет карт для тренировки.</p>}
         <div className="train-maps">
           {maps.map((item) => (
-            <button key={item.id} type="button" className="secondary" onClick={() => onPick(item)}>
+            <button key={item.id} type="button" className="secondary" onClick={() => onPick(item)} disabled={busy}>
               <IconMap />
               {item.title}
             </button>

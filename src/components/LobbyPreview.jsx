@@ -148,21 +148,25 @@ export default function LobbyPreview() {
       const box = canvas.getBoundingClientRect();
       const width = Math.max(1, Math.round(box.width));
       const height = Math.max(1, Math.round(box.height));
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
+      const ratio = window.devicePixelRatio || 1;
+      const pixelWidth = Math.max(1, Math.round(width * ratio));
+      const pixelHeight = Math.max(1, Math.round(height * ratio));
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
       }
+      return { width, height, ratio };
     }
 
     function paint(now) {
-      resize();
-      const scale = Math.min(canvas.width / PLAN_W, canvas.height / PLAN_H);
-      const ox = (canvas.width - PLAN_W * scale) / 2;
-      const oy = (canvas.height - PLAN_H * scale) / 2;
-      context.setTransform(1, 0, 0, 1, 0, 0);
+      const view = resize();
+      const scale = Math.min(view.width / PLAN_W, view.height / PLAN_H);
+      const ox = (view.width - PLAN_W * scale) / 2;
+      const oy = (view.height - PLAN_H * scale) / 2;
+      context.setTransform(view.ratio, 0, 0, view.ratio, 0, 0);
       context.fillStyle = "#000000";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.setTransform(scale, 0, 0, scale, ox, oy);
+      context.fillRect(0, 0, view.width, view.height);
+      context.setTransform(scale * view.ratio, 0, 0, scale * view.ratio, ox * view.ratio, oy * view.ratio);
 
       if (reduce.matches) {
         drawPlan(context, false);

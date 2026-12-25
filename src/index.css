@@ -498,6 +498,32 @@ input {
   animation: spin 0.8s linear infinite;
 }
 
+.loader-block {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.loader-block p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.loader-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.stage .loader-block {
+  position: absolute;
+  inset: 0;
+  place-content: center;
+}
+
 .score {
   margin: 0;
   font-family: "Unbounded", sans-serif;
@@ -577,6 +603,14 @@ input {
 .board button.is-selected {
   outline: 2px solid var(--orange);
   outline-offset: 3px;
+}
+
+.board-back {
+  display: none;
+}
+
+.board-profile {
+  scroll-margin-top: 12px;
 }
 
 .panel.is-self {
@@ -721,6 +755,7 @@ input {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 .stage.nav-on::after {
@@ -851,6 +886,28 @@ input {
 @media (max-width: 859px) {
   .menu-body.with-menu {
     padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  .board-back {
+    display: inline-flex;
+  }
+
+  .menu-body.wide.with-menu:has(.train-maps) {
+    align-content: start;
+    grid-template-rows: auto auto;
+    padding-bottom: calc(160px + env(safe-area-inset-bottom));
+  }
+
+  .menu-body.wide.with-menu:has(.train-maps) > .menu-pane {
+    justify-content: flex-start;
+  }
+
+  .train-back {
+    position: fixed;
+    left: max(16px, env(safe-area-inset-left));
+    right: max(16px, env(safe-area-inset-right));
+    bottom: calc(88px + env(safe-area-inset-bottom));
+    z-index: 4;
   }
 
   .lobby {

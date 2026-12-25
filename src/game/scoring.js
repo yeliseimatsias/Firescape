@@ -12,9 +12,13 @@ export function curveMultiplier(elapsedSeconds) {
   return MULTIPLIER_FLOOR + 1.5 * remain * remain;
 }
 
+export function hintFloor(hintsUsed) {
+  return Math.max(0, MULTIPLIER_FLOOR - HINT_PENALTY * hintsUsed);
+}
+
 export function navigationMultiplier(elapsedSeconds, hintsUsed) {
   const raw = curveMultiplier(elapsedSeconds) - HINT_PENALTY * hintsUsed;
-  return Math.max(MULTIPLIER_FLOOR, raw);
+  return Math.max(hintFloor(hintsUsed), raw);
 }
 
 export function attemptScore(previewMultiplier, navMultiplier) {
